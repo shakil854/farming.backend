@@ -1,7 +1,36 @@
 import { pool } from './db.js';
 
 /**
- * Safely creates required tables without dropping or resetting existing data.
+ * Safely adds a missing column to an existing table without data loss.
+ */
+export async function ensureColumn(tableName, columnName, columnDefinition) {
+  const [rows] = await pool.execute(
+    `SELECT COUNT(*) AS cnt
+     FROM INFORMATION_SCHEMA.COLUMNS
+     WHERE TABLE_SCHEMA = DATABASE()
+       AND TABLE_NAME = ?
+       AND COLUMN_NAME = ?`,
+    [tableName, columnName],
+  );
+
+  if (Number(rows[0]?.cnt || 0) === 0) {
+    await pool.execute(
+      `ALTER TABLE \`${tableName}\` ADD COLUMN \`${columnName}\` ${columnDefinition}`,
+    );
+  }
+}
+
+/**
+ * Add any new columns for existing tables here so `npm run dev` / `npm start`
+ * safely applies non-destructive `ALTER TABLE ... ADD COLUMN` migrations.
+ */
+const COLUMN_MIGRATIONS = [
+  // Example: { table: 'users', column: 'village', definition: "VARCHAR(120) NOT NULL DEFAULT ''" },
+];
+
+/**
+ * Safely creates required tables and applies non-destructive column migrations
+ * without dropping or resetting existing data.
  */
 export async function ensureSchema() {
   await pool.execute(`
@@ -106,4 +135,8 @@ export async function ensureSchema() {
       CONSTRAINT fk_reminders_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
   `);
+
+  for (const migration of COLUMN_MIGRATIONS) {
+    await ensureColumn(migration.table, migration.column, migration.definition);
+  }
 }
