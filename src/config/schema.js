@@ -136,6 +136,37 @@ export async function ensureSchema() {
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
   `);
 
+  await pool.execute(`
+    CREATE TABLE IF NOT EXISTS tractor_accounts (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      user_id INT NOT NULL,
+      name VARCHAR(120) NOT NULL,
+      mobile VARCHAR(20) NOT NULL DEFAULT '',
+      notes VARCHAR(255) NOT NULL DEFAULT '',
+      reminder_date DATE NULL,
+      reminder_note VARCHAR(255) NOT NULL DEFAULT '',
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      INDEX idx_tractor_user (user_id, id),
+      CONSTRAINT fk_tractor_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+  `);
+
+  await pool.execute(`
+    CREATE TABLE IF NOT EXISTS tractor_entries (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      user_id INT NOT NULL,
+      tractor_id INT NOT NULL,
+      type ENUM('work', 'payment') NOT NULL,
+      amount DECIMAL(12, 2) NOT NULL,
+      entry_date DATE NOT NULL,
+      notes VARCHAR(255) NOT NULL DEFAULT '',
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      INDEX idx_tractor_entries_lookup (user_id, tractor_id, entry_date, id),
+      CONSTRAINT fk_tractor_entry_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+      CONSTRAINT fk_tractor_entry_account FOREIGN KEY (tractor_id) REFERENCES tractor_accounts(id) ON DELETE CASCADE
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+  `);
+
   for (const migration of COLUMN_MIGRATIONS) {
     await ensureColumn(migration.table, migration.column, migration.definition);
   }
