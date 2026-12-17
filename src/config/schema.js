@@ -26,6 +26,11 @@ export async function ensureColumn(tableName, columnName, columnDefinition) {
  */
 const COLUMN_MIGRATIONS = [
   // Example: { table: 'users', column: 'village', definition: "VARCHAR(120) NOT NULL DEFAULT ''" },
+  { table: 'tractor_entries', column: 'work_unit', definition: "ENUM('minute', 'vidha') NULL DEFAULT NULL" },
+  { table: 'tractor_entries', column: 'quantity', definition: 'DECIMAL(10, 2) NULL DEFAULT NULL' },
+  { table: 'tractor_entries', column: 'rate', definition: 'DECIMAL(10, 2) NULL DEFAULT NULL' },
+  { table: 'tractor_entries', column: 'category_id', definition: 'INT NULL DEFAULT NULL' },
+  { table: 'tractor_entries', column: 'category_name', definition: "VARCHAR(120) NOT NULL DEFAULT ''" },
 ];
 
 /**
@@ -157,6 +162,11 @@ export async function ensureSchema() {
       user_id INT NOT NULL,
       tractor_id INT NOT NULL,
       type ENUM('work', 'payment') NOT NULL,
+      category_id INT NULL DEFAULT NULL,
+      category_name VARCHAR(120) NOT NULL DEFAULT '',
+      work_unit ENUM('minute', 'vidha') NULL DEFAULT NULL,
+      quantity DECIMAL(10, 2) NULL DEFAULT NULL,
+      rate DECIMAL(10, 2) NULL DEFAULT NULL,
       amount DECIMAL(12, 2) NOT NULL,
       entry_date DATE NOT NULL,
       notes VARCHAR(255) NOT NULL DEFAULT '',
@@ -164,6 +174,19 @@ export async function ensureSchema() {
       INDEX idx_tractor_entries_lookup (user_id, tractor_id, entry_date, id),
       CONSTRAINT fk_tractor_entry_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
       CONSTRAINT fk_tractor_entry_account FOREIGN KEY (tractor_id) REFERENCES tractor_accounts(id) ON DELETE CASCADE
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+  `);
+
+  await pool.execute(`
+    CREATE TABLE IF NOT EXISTS tractor_categories (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      user_id INT NOT NULL,
+      name VARCHAR(120) NOT NULL,
+      unit ENUM('minute', 'vidha') NOT NULL,
+      rate DECIMAL(10, 2) NOT NULL,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      INDEX idx_tractor_cat_user (user_id, id),
+      CONSTRAINT fk_tractor_cat_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
   `);
 

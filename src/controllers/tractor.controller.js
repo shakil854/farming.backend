@@ -20,8 +20,19 @@ const updateReminderSchema = z.object({
   reminderNote: z.string().trim().max(255).optional().default(''),
 });
 
+const createCategorySchema = z.object({
+  name: z.string().trim().min(1, 'Category name is required').max(120),
+  unit: z.enum(['minute', 'vidha']),
+  rate: z.coerce.number().positive('Rate must be greater than 0'),
+});
+
 const createEntrySchema = z.object({
   type: z.enum(['work', 'payment']),
+  categoryId: z.coerce.number().int().positive().nullable().optional(),
+  categoryName: z.string().trim().max(120).optional().default(''),
+  workUnit: z.enum(['minute', 'vidha']).nullable().optional(),
+  quantity: z.coerce.number().positive('Quantity must be greater than 0').nullable().optional(),
+  rate: z.coerce.number().nonnegative('Rate cannot be negative').nullable().optional(),
   amount: z.coerce.number().positive('Amount must be greater than 0'),
   entryDate: dateStringSchema.optional(),
   notes: z.string().trim().max(255).optional().default(''),
@@ -78,11 +89,26 @@ function formatAccount(row, summary) {
   };
 }
 
+function formatCategory(row) {
+  return {
+    id: row.id,
+    name: row.name,
+    unit: row.unit,
+    rate: Number(Number(row.rate).toFixed(2)),
+    createdAt: row.created_at,
+  };
+}
+
 function formatEntry(row) {
   return {
     id: row.id,
     tractorId: row.tractor_id,
     type: row.type,
+    categoryId: row.category_id || null,
+    categoryName: row.category_name || '',
+    workUnit: row.work_unit || null,
+    quantity: row.quantity !== null && row.quantity !== undefined ? Number(Number(row.quantity).toFixed(2)) : null,
+    rate: row.rate !== null && row.rate !== undefined ? Number(Number(row.rate).toFixed(2)) : null,
     amount: Number(Number(row.amount).toFixed(2)),
     entryDate: formatDate(row.entry_date),
     notes: row.notes || '',
@@ -133,6 +159,8 @@ export async function listTractorAccounts(req, res, next) {
   }
 }
 
+
+
 export async function createTractorAccount(req, res, next) {
   try {
     const parsed = createTractorSchema.safeParse(req.body);
@@ -166,6 +194,8 @@ export async function createTractorAccount(req, res, next) {
     next(err);
   }
 }
+
+
 
 export async function updateTractorReminder(req, res, next) {
   try {
@@ -213,6 +243,8 @@ export async function updateTractorReminder(req, res, next) {
   }
 }
 
+
+
 export async function deleteTractorAccount(req, res, next) {
   try {
     const tractorId = parseId(req.params.tractorId, 'tractor ID');
@@ -231,6 +263,8 @@ export async function deleteTractorAccount(req, res, next) {
   }
 }
 
+
+
 export async function listTractorEntries(req, res, next) {
   try {
     const tractorId = parseId(req.params.tractorId, 'tractor ID');
@@ -248,7 +282,7 @@ export async function listTractorEntries(req, res, next) {
     }
 
     const [rows] = await pool.execute(
-      `SELECT id, tractor_id, type, amount, entry_date, notes, created_at
+      `SELECT id, tractor_id, type, category_id, category_name, work_unit, quantity, rate, amount, entry_date, notes, created_at
        FROM tractor_entries
        WHERE tractor_id = ? AND user_id = ?
        ORDER BY entry_date DESC, id DESC`,
@@ -273,6 +307,8 @@ export async function listTractorEntries(req, res, next) {
   }
 }
 
+
+
 export async function createTractorEntry(req, res, next) {
   try {
     const tractorId = parseId(req.params.tractorId, 'tractor ID');
@@ -293,16 +329,21 @@ export async function createTractorEntry(req, res, next) {
     }
 
     const { type, amount, notes } = parsed.data;
+    const categoryId = type === 'work' ? (parsed.data.categoryId ?? null) : null;
+    const categoryName = type === 'work' ? (parsed.data.categoryName ?? '') : '';
+    const workUnit = type === 'work' ? (parsed.data.workUnit ?? null) : null;
+    const quantity = type === 'work' && workUnit ? (parsed.data.quantity ?? null) : null;
+    const rate = type === 'work' && workUnit ? (parsed.data.rate ?? null) : null;
     const entryDate = parsed.data.entryDate ?? new Date().toISOString().slice(0, 10);
 
     const [result] = await pool.execute(
-      `INSERT INTO tractor_entries (user_id, tractor_id, type, amount, entry_date, notes)
-       VALUES (?, ?, ?, ?, ?, ?)`,
-      [req.user.id, tractorId, type, amount, entryDate, notes],
+      `INSERT INTO tractor_entries (user_id, tractor_id, type, category_id, category_name, work_unit, quantity, rate, amount, entry_date, notes)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [req.user.id, tractorId, type, categoryId, categoryName, workUnit, quantity, rate, amount, entryDate, notes],
     );
 
     const [rows] = await pool.execute(
-      `SELECT id, tractor_id, type, amount, entry_date, notes, created_at
+      `SELECT id, tractor_id, type, category_id, category_name, work_unit, quantity, rate, amount, entry_date, notes, created_at
        FROM tractor_entries
        WHERE id = ? AND user_id = ?
        LIMIT 1`,
@@ -314,6 +355,8 @@ export async function createTractorEntry(req, res, next) {
     next(err);
   }
 }
+
+
 
 export async function updateTractorEntry(req, res, next) {
   try {
@@ -327,13 +370,18 @@ export async function updateTractorEntry(req, res, next) {
     }
 
     const { type, amount, notes } = parsed.data;
+    const categoryId = type === 'work' ? (parsed.data.categoryId ?? null) : null;
+    const categoryName = type === 'work' ? (parsed.data.categoryName ?? '') : '';
+    const workUnit = type === 'work' ? (parsed.data.workUnit ?? null) : null;
+    const quantity = type === 'work' && workUnit ? (parsed.data.quantity ?? null) : null;
+    const rate = type === 'work' && workUnit ? (parsed.data.rate ?? null) : null;
     const entryDate = parsed.data.entryDate ?? new Date().toISOString().slice(0, 10);
 
     const [result] = await pool.execute(
       `UPDATE tractor_entries
-       SET type = ?, amount = ?, entry_date = ?, notes = ?
+       SET type = ?, category_id = ?, category_name = ?, work_unit = ?, quantity = ?, rate = ?, amount = ?, entry_date = ?, notes = ?
        WHERE id = ? AND tractor_id = ? AND user_id = ?`,
-      [type, amount, entryDate, notes, entryId, tractorId, req.user.id],
+      [type, categoryId, categoryName, workUnit, quantity, rate, amount, entryDate, notes, entryId, tractorId, req.user.id],
     );
 
     if (result.affectedRows === 0) {
@@ -341,7 +389,7 @@ export async function updateTractorEntry(req, res, next) {
     }
 
     const [rows] = await pool.execute(
-      `SELECT id, tractor_id, type, amount, entry_date, notes, created_at
+      `SELECT id, tractor_id, type, category_id, category_name, work_unit, quantity, rate, amount, entry_date, notes, created_at
        FROM tractor_entries
        WHERE id = ? AND user_id = ?
        LIMIT 1`,
@@ -353,6 +401,8 @@ export async function updateTractorEntry(req, res, next) {
     next(err);
   }
 }
+
+
 
 export async function deleteTractorEntry(req, res, next) {
   try {
@@ -369,6 +419,110 @@ export async function deleteTractorEntry(req, res, next) {
     }
 
     res.status(200).json(sendSuccess({ id: entryId }, 'Tractor entry deleted'));
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function listTractorCategories(req, res, next) {
+  try {
+    const [rows] = await pool.execute(
+      `SELECT id, name, unit, rate, created_at
+       FROM tractor_categories
+       WHERE user_id = ?
+       ORDER BY id DESC`,
+      [req.user.id],
+    );
+
+    res.status(200).json(
+      sendSuccess({ categories: rows.map(formatCategory) }, 'Tractor categories fetched'),
+    );
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function createTractorCategory(req, res, next) {
+  try {
+    const parsed = createCategorySchema.safeParse(req.body);
+    if (!parsed.success) {
+      const firstError = Object.values(parsed.error.flatten().fieldErrors).flat()[0];
+      throw new ApiError(400, firstError || 'Invalid tractor category payload');
+    }
+
+    const { name, unit, rate } = parsed.data;
+    const [result] = await pool.execute(
+      `INSERT INTO tractor_categories (user_id, name, unit, rate)
+       VALUES (?, ?, ?, ?)`,
+      [req.user.id, name, unit, rate],
+    );
+
+    const [rows] = await pool.execute(
+      `SELECT id, name, unit, rate, created_at
+       FROM tractor_categories
+       WHERE id = ? AND user_id = ?
+       LIMIT 1`,
+      [result.insertId, req.user.id],
+    );
+
+    res.status(201).json(
+      sendSuccess({ category: formatCategory(rows[0]) }, 'Tractor category created'),
+    );
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function updateTractorCategory(req, res, next) {
+  try {
+    const categoryId = parseId(req.params.categoryId, 'category ID');
+    const parsed = createCategorySchema.safeParse(req.body);
+    if (!parsed.success) {
+      const firstError = Object.values(parsed.error.flatten().fieldErrors).flat()[0];
+      throw new ApiError(400, firstError || 'Invalid tractor category payload');
+    }
+
+    const { name, unit, rate } = parsed.data;
+    const [result] = await pool.execute(
+      `UPDATE tractor_categories
+       SET name = ?, unit = ?, rate = ?
+       WHERE id = ? AND user_id = ?`,
+      [name, unit, rate, categoryId, req.user.id],
+    );
+
+    if (result.affectedRows === 0) {
+      throw new ApiError(404, 'Tractor category not found');
+    }
+
+    const [rows] = await pool.execute(
+      `SELECT id, name, unit, rate, created_at
+       FROM tractor_categories
+       WHERE id = ? AND user_id = ?
+       LIMIT 1`,
+      [categoryId, req.user.id],
+    );
+
+    res.status(200).json(
+      sendSuccess({ category: formatCategory(rows[0]) }, 'Tractor category updated'),
+    );
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function deleteTractorCategory(req, res, next) {
+  try {
+    const categoryId = parseId(req.params.categoryId, 'category ID');
+    const [result] = await pool.execute(
+      'DELETE FROM tractor_categories WHERE id = ? AND user_id = ?',
+      [categoryId, req.user.id],
+    );
+
+    if (result.affectedRows === 0) {
+      throw new ApiError(404, 'Tractor category not found');
+    }
+
+    res.status(200).json(sendSuccess({ id: categoryId }, 'Tractor category deleted'));
   } catch (err) {
     next(err);
   }
